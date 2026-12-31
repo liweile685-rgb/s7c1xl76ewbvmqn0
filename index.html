@@ -864,9 +864,16 @@ refreshResume();
         })['catch'](function(){});
       }catch(e){}
     }
-    var done=false;
+    var done=false, lastSnap='';
+    function snap(){ try{ return JSON.stringify(stats()); }catch(e){ return ''; } }
+    function sendVisit(){ lastSnap=snap(); send('visit',false); }
+    function tick(){
+      /* 答题过程中对/错数一变就补报一条 stats（不依赖离开页面） */
+      try{ var s=snap(); if(s && s!==lastSnap){ lastSnap=s; send('stats',false); } }catch(e){}
+    }
     function leave(){ if(done) return; done=true; send('stats',true); }
-    setTimeout(function(){ send('visit',false); }, 1200);
+    setTimeout(sendVisit, 1200);
+    var hb=setInterval(tick, 6000);
     window.addEventListener('pagehide', leave);
     document.addEventListener('visibilitychange', function(){ if(document.visibilityState==='hidden') leave(); });
   }catch(e){}
