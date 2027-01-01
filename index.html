@@ -147,6 +147,26 @@ input[type=range]{flex:1}
 .wm-bar span{display:inline-block;margin:0 8px}
 body{padding-bottom:46px}
 @media (max-width:640px){.wm-bar{font-size:11px;padding:5px 8px}.wm-bar span{display:block;margin:0}body{padding-bottom:64px}}
+
+/* ===== 斩题功能 ===== */
+.zhan-link{color:var(--blue);cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+.zhan-link:hover{color:#1a4fc4}
+.zhanbtn{background:#fff;color:#b02a2a;border:1px solid #e7b9b9;border-radius:10px;padding:10px 18px;cursor:pointer;font-size:15px;margin:14px 0 0 8px;font-weight:600}
+.zhanbtn:hover{background:#fdf3f3}
+.zlist{display:flex;flex-direction:column;gap:8px;margin:10px 0 4px}
+.zitem{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff}
+.zitem .zch{flex:0 0 auto;background:#eef3ff;color:#24457f;border-radius:6px;padding:2px 8px;font-size:12px;font-weight:700;white-space:nowrap}
+.zitem .ztp{flex:0 0 auto;color:var(--sub);font-size:11px;border:1px solid var(--line);border-radius:6px;padding:1px 6px;white-space:nowrap}
+.zitem .zstem{flex:1;line-height:1.55;font-size:14px;word-break:break-word}
+.zitem .zts{flex:0 0 auto;color:var(--sub);font-size:12px;white-space:nowrap}
+.zitem .zback{flex:0 0 auto;color:var(--blue);font-size:13px;cursor:pointer;border:1px solid var(--line);border-radius:8px;padding:4px 10px;background:#fff;white-space:nowrap}
+.zitem .zback:hover{border-color:var(--blue)}
+.erritem .zh{cursor:pointer;color:#b02a2a;font-weight:700;padding:0 6px;font-size:13px;line-height:1;user-select:none;white-space:nowrap}
+.erritem .zh:hover{text-decoration:underline}
+.zhanbtn.confirming{background:#b02a2a;color:#fff;border-color:#b02a2a}
+.erritem .zh.confirming{color:#fff;background:#b02a2a;border-radius:6px;padding:2px 6px}
+.zitem .zback.confirming{background:#b02a2a;color:#fff;border-color:#b02a2a}
+@media (max-width:640px){.zitem{flex-wrap:wrap}.zitem .zstem{flex:1 1 100%;order:5}}
 </style>
 </head>
 <body>
@@ -187,6 +207,7 @@ body{padding-bottom:46px}
       <button class="btn ghost" id="quizNextBtn" style="display:none" onclick="nextQ()">下一题</button>
       <button class="btn ghost" id="quizSaveExitBtn" onclick="saveExit()">保存进度并退出</button>
       <button class="btn ghost" id="quizExitBtn" onclick="discardExit()">不保存直接退出</button>
+      <button class="zhanbtn" id="quizZhanBtn" title="点一次变为「确认斩题」，再点一次才斩掉该题" onclick="zhanBtnClick(this)">斩题</button>
       <div class="expl" id="quizExpl" style="display:none"></div>
       <div class="knsrc" id="quizSrc" style="display:none"></div>
     </div>
@@ -223,6 +244,7 @@ body{padding-bottom:46px}
       <button class="btn ghost" id="errNextBtn" style="display:none" onclick="nextQ()">下一题</button>
       <button class="btn ghost" id="errSaveExitBtn" onclick="saveExit()">保存进度并退出</button>
       <button class="btn ghost" id="errExitBtn" onclick="discardExit()">不保存直接退出</button>
+      <button class="zhanbtn" id="errZhanBtn" title="点一次变为「确认斩题」，再点一次才斩掉该题" onclick="zhanBtnClick(this)">斩题</button>
       <div class="expl" id="errExpl" style="display:none"></div>
       <div class="knsrc" id="errSrc" style="display:none"></div>
     </div>
@@ -255,6 +277,15 @@ body{padding-bottom:46px}
     </div>
     <div id="results"></div>
   </div>
+  <!-- 已斩题目库页（点刷题主页题库总数后的「斩题数」进入） -->
+  <div class="view" id="view-zhan">
+    <div class="sec-title">已斩题目库（按最近添加从上到下）</div>
+    <div class="card">
+      <div class="hint" id="zhanInfo"></div>
+      <div class="zlist" id="zhanList"></div>
+      <button class="btn ghost" onclick="show('quiz')">返回刷题主页</button>
+    </div>
+  </div>
   <!-- 知识点清单页 -->
   <div class="view" id="view-list">
     <div class="sec-title">知识点清单（层次化知识结构 · Markdown 渲染）</div>
@@ -277,6 +308,83 @@ function saveRec(){ localStorage.setItem(LS, JSON.stringify(rec)) }
 function knById(id){ return KNS.find(k=>k.id===id) }
 function knStat(id){ return rec[id] || {right:0, wrong:0, history:[]} }
 function qCh(q){ const k=knById(q.knId); return k?k.ch:0 }
+
+/* ---------- 斩题：斩掉的题不再出现在题库 / 错题库 ---------- */
+const ZHAN_KEY = LS + '_zhan';
+let zhanList = loadZhan();   // [{qid, ts}] 按斩题先后 push，最近的在末尾
+function loadZhan(){ try{ const a = JSON.parse(localStorage.getItem(ZHAN_KEY)); return Array.isArray(a) ? a : []; }catch(e){ return []; } }
+function saveZhan(){ try{ localStorage.setItem(ZHAN_KEY, JSON.stringify(zhanList)); }catch(e){} }
+function isChopped(qid){ return zhanList.some(z => z.qid === qid); }
+function availableQ(){ return QUESTIONS.filter(q => !isChopped(q.qid)); }
+function chopQ(qid){
+  const q = QUESTIONS.find(x => x.qid === qid);
+  if(!q || isChopped(qid)) return false;
+  zhanList.push({qid: qid, ts: Date.now()});
+  saveZhan(); refreshStats(); refreshErrStats(); refreshErrList();
+  return true;
+}
+/* 原地两步确认（不用浏览器弹窗）：第一次点击 → 原按钮/标签原位变「确认斩题」，2.5 秒内再点一次才执行，超时自动还原 */
+function askInline(el, confirmText, fn){
+  if(!el){ fn(); return; }
+  if(el.__arm && Date.now() - el.__armT < 3000){
+    clearTimeout(el.__arm); el.__arm = null; el.__armT = 0;
+    el.textContent = el.__armOrig; el.classList.remove('confirming');
+    fn(); return;
+  }
+  if(el.__arm){ clearTimeout(el.__arm); el.textContent = el.__armOrig; el.classList.remove('confirming'); }
+  el.__armOrig = el.textContent; el.__armT = Date.now();
+  el.textContent = confirmText; el.classList.add('confirming');
+  el.__arm = setTimeout(()=>{ el.__arm = null; el.__armT = 0; el.textContent = el.__armOrig; el.classList.remove('confirming'); }, 2500);
+}
+function zhanBtnClick(btn){ askInline(btn, '确认斩题', chopCurrent); }
+function chopQFromList(qid, el){ askInline(el, '确认斩题', ()=>{ chopQ(qid); }); }
+function restoreQ(qid, el){
+  askInline(el, '确认放回', ()=>{
+    zhanList = zhanList.filter(z => z.qid !== qid);
+    saveZhan(); renderZhanList(); refreshStats(); refreshErrStats(); refreshErrList();
+  });
+}
+function chopCurrent(){
+  if(!cur) return;
+  const qid = cur.qid, p = curPrefix, idx = qi;
+  chopQ(qid);
+  queue = queue.filter(q => q.qid !== qid);
+  if(!queue.length || idx >= queue.length){
+    cur = null; clearSess();
+    document.getElementById(p+'QuizCard').style.display='none';
+    document.getElementById(p+'DoneCard').style.display='block';
+    document.getElementById(p+'DoneMsg').textContent = '本轮题目已全部斩掉，本轮结束。';
+    return;
+  }
+  qi = idx;
+  showQ();
+}
+function openZhan(){ show('zhan'); renderZhanList(); }
+function fmtZhanTime(ts){
+  const d = new Date(ts), p = n => ('0'+n).slice(-2);
+  return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds());
+}
+function renderZhanList(){
+  const box = document.getElementById('zhanList'), info = document.getElementById('zhanInfo');
+  const rows = zhanList.map((z,i) => ({z, i})).filter(x => QUESTIONS.some(q => q.qid === x.z.qid));
+  // 唯一排序：最近斩掉的排最上面（时间相同时后加入的在前）
+  rows.sort((a,b) => (b.z.ts - a.z.ts) || (b.i - a.i));
+  info.textContent = '已斩 ' + rows.length + ' 题（最近斩掉的排在最上面）；每道题带章节标记，点「放回」再点「确认放回」即重新回到题库。';
+  if(!rows.length){ box.innerHTML = '<div class="hint">暂无已斩题目：在刷题或错题重练的答题页点「斩题」，或在错题清单里点「斩」即可。</div>'; return; }
+  let html = '';
+  rows.forEach(({z}) => {
+    const q = QUESTIONS.find(x => x.qid === z.qid);
+    const kn = knById(q.knId);
+    const tp = q.type==='single' ? '单选' : (q.type==='judge' ? '判断' : '多选');
+    const ctitle = (kn && kn.path) ? String(kn.path).split(' > ')[0] : ('第' + qCh(q) + '章');
+    html += '<div class="zitem"><span class="zch">'+escH(ctitle)+'</span>'
+      + '<span class="ztp">'+tp+'</span>'
+      + '<span class="zstem">'+escH(q.stem)+'</span>'
+      + '<span class="zts">'+fmtZhanTime(z.ts)+'</span>'
+      + '<span class="zback" onclick="restoreQ(\''+q.qid+'\', this)">放回</span></div>';
+  });
+  box.innerHTML = html;
+}
 
 /* ---------- 掌握度（SM-2简化 + 遗忘衰减） ---------- */
 function mastery(id){
@@ -333,9 +441,10 @@ function cosine(a, b){
 
 /* ---------- 页面切换 ---------- */
 function show(v){
-  ['quiz','err','chart','search','list'].forEach(x=>{
-    document.getElementById('view-'+x).classList.toggle('on', x===v);
-    document.getElementById('tab-'+x).classList.toggle('on', x===v);
+  ['quiz','err','chart','search','list','zhan'].forEach(x=>{
+    const vw=document.getElementById('view-'+x), tb=document.getElementById('tab-'+x);
+    if(vw) vw.classList.toggle('on', x===v);
+    if(tb) tb.classList.toggle('on', x===v);
   });
   if(v==='chart'){ buildChartNav(); drawChart(); }
   if(v==='quiz'){ refreshStats(); refreshResume(); }
@@ -372,6 +481,7 @@ function buildDims(){
 }
 function filterQ(list, chSel, typeSel){
   let out = list.filter(q=>{
+    if(isChopped(q.qid)) return false;
     if(chSel!=='all' && qCh(q)!==+chSel.slice(2)) return false;
     if(typeSel!=='all' && q.type!==typeSel) return false;
     return true;
@@ -383,7 +493,7 @@ function filterQ(list, chSel, typeSel){
 let queue = [], qi = 0, cur = null, sel = [], curPrefix = '', answered = false;
 function refreshStats(){
   let r=0,w=0; Object.values(rec).forEach(s=>{r+=s.right; w+=s.wrong});
-  document.getElementById('stTotal').textContent = QUESTIONS.length;
+  document.getElementById('stTotal').innerHTML = availableQ().length + '/<span class="zhan-link" title="点击查看已斩题目库" onclick="openZhan()">' + zhanList.length + '</span>';
   document.getElementById('stRight').textContent = r;
   document.getElementById('stWrong').textContent = w;
 }
@@ -519,7 +629,7 @@ function resumeSession(){
   const s = loadSess();
   if(!s) return;
   const qmap = {}; QUESTIONS.forEach(q=>{ qmap[q.qid] = q; });
-  const list = s.qids.map(id=>qmap[id]).filter(Boolean);
+  const list = s.qids.map(id=>qmap[id]).filter(Boolean).filter(q=>!isChopped(q.qid));
   if(!list.length){ clearSess(); return alert('上次的题目已失效，无法继续'); }
   curPrefix = s.p;
   queue = list;
@@ -546,7 +656,7 @@ const ERRM_KEY = LS + '_errrem', ERRS_KEY = LS + '_errmark';
 let errRemoved = loadMap(ERRM_KEY), errMark = loadMap(ERRS_KEY);
 function loadMap(k){ try{ return JSON.parse(localStorage.getItem(k)) || {}; }catch(e){ return {}; } }
 function saveErrMaps(){ localStorage.setItem(ERRM_KEY, JSON.stringify(errRemoved)); localStorage.setItem(ERRS_KEY, JSON.stringify(errMark)); }
-function errPool(){ return QUESTIONS.filter(q=>knStat(q.knId).wrong>0 && !errRemoved[q.qid]); }
+function errPool(){ return QUESTIONS.filter(q=>knStat(q.knId).wrong>0 && !errRemoved[q.qid] && !isChopped(q.qid)); }
 function escH(s){ return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 function removeErr(qid){ delete errMark[qid]; errRemoved[qid] = 1; saveErrMaps(); refreshErrList(); refreshErrStats(); }
 function refreshErrList(){
@@ -568,6 +678,7 @@ function refreshErrList(){
     const stem = q.stem.length > 40 ? q.stem.slice(0,40) + '…' : q.stem;
     html += '<div class="erritem"><span class="tp">'+tp+'</span>'
       + '<span class="q" title="'+escH(kn?kn.text:'')+'">'+escH(stem)+(badge?' '+badge:'')+'</span>'
+      + '<span class="zh" title="斩题：点一次变为「确认斩题」，再点一次生效" onclick="chopQFromList(\''+q.qid+'\', this)">斩</span>'
       + '<span class="rm" title="移除该错题" onclick="removeErr(\''+q.qid+'\')">×</span></div>';
   });
   box.innerHTML = html;
